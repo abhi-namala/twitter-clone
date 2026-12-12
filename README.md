@@ -1,44 +1,34 @@
-# Flask on Docker
+# twitter-clone
 
-[![Development Build](https://github.com/knair9/flask-on-docker/actions/workflows/docker.yml/badge.svg)](https://github.com/YOUR_USERNAME/flask-on-docker/actions/workflows/docker.yml)
+Flask + Postgres + Nginx, Dockerized. CRUD Twitter clone built on the CS40 Instagram tech stack.
 
-## Overview
+## Stack
+Flask · Jinja2 · PostgreSQL 16 (RUM, pg_trgm, unaccent) · Nginx (reverse proxy + static) · Docker Compose.
 
-This repository contains a containerized Flask web application deployed using Docker and Docker Compose. The project demonstrates a simplified version of a modern web backend architecture similar to the infrastructure used by Instagram. The application allows users to upload files through a web interface and retrieve them from the server. The stack includes Flask for application logic, Gunicorn as the WSGI server, Nginx as a reverse proxy, and PostgreSQL as the database. Docker ensures the development environment is reproducible and easy to run on any system.
+## Quickstart
+```bash
+git clone https://github.com/abhi-namala/twitter-clone && cd twitter-clone
+docker compose -f docker-compose.dev.yml up -d --build   # dev: web :5000
+docker compose -f docker-compose.prod.yml up -d --build  # prod: nginx :80
+docker compose exec web python load_data.py              # seed (2 tables ≥1M rows)
+```
+DB lives in a named volume, so `down` preserves data. Schema auto-applies from `services/web/db/schema.sql` on startup; all indexes (UNIQUE on `user.username`, btree on `message.created_at DESC`, RUM on `to_tsvector(body)`) are declared there.
 
-## Demo
+## Routes
+| Path | Auth | Notes |
+|---|---|---|
+| `/` | any | 20 newest messages, paginated, JOIN user |
+| `/register` | out | double-password, UNIQUE-violation guard |
+| `/login` | out | signed cookie, 302 → `/` |
+| `/logout` | in | clears cookie |
+| `/create_message` | in | inserts body + user_id + `now()` |
+| `/search` | any | RUM FTS, ranked, term highlighting, trigram spellcheck |
 
-The animation below demonstrates running the development server, uploading a file through the `/upload` endpoint, and retrieving the file from the `/media/<filename>` endpoint.
+All queries are parameterized (`%s`) — no string interpolation into SQL.
 
-![Demo](flask-on-docker-demo.gif)
+## CI
+GitHub Actions builds both compose files, brings containers up, and fails on any non-200 from the web service.
 
-## Build Instructions
+## Grading demo
+Run prod on port 80; every route must return 200 and render <~200ms against the 1M-row seed.
 
-### Clone the repository
-
-```git clone https://github.com/knair9/flask-on-docker.git``` <br>
-```cd flask-on-docker```
-
-### Start the development environment
-
-```docker compose up -d --build```
-
-This command builds the Docker containers and starts the services for the Flask application and PostgreSQL database.
-
-### Access the application
-
-Open the upload page in your browser:
-
-http://localhost:8011/upload
-
-Upload a file using the form. After uploading, the file can be accessed at:
-
-http://localhost:8011/media/<filename>
-
-### Stop the services
-
-```docker compose down```
-
-## Continuous Integration
-
-This repository includes a GitHub Actions workflow that verifies the development environment builds successfully. The workflow runs `docker compose build` whenever code is pushed to the repository or a pull request is created. The badge at the top of this README shows the current build status.
