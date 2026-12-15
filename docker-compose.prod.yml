@@ -16,11 +16,14 @@ services:
     depends_on:
       - db
   db:
-    image: postgres:13
+    build: ./services/postgres
     volumes:
       - postgres_data_prod:/var/lib/postgresql/data/
-    env_file:
-      - ./.env.prod.db
+      - ./services/postgres/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+    environment:
+      - POSTGRES_USER=hello_flask
+      - POSTGRES_PASSWORD=hello_flask
+      - POSTGRES_DB=hello_flask_dev
   nginx:
     build: ./services/nginx
     volumes:

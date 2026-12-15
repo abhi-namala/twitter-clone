@@ -1,4 +1,4 @@
-import os, time, random
+import os, re, time, random
 from datetime import datetime, timezone
 from sqlalchemy import text
 from markupsafe import escape, Markup
@@ -250,7 +250,8 @@ SEARCH = """
   </div>
 </article>
 {% else %}
-<p class="empty">No matches for &ldquo;{{ q }}&rdquo;.</p>
+<p class="empty">No matches for &ldquo;{{ q }}&rdquo;.{% if suggestion %}
+  Did you mean <a href="/search?q={{ suggestion|urlencode }}">{{ suggestion }}</a>?{% endif %}</p>
 {% endfor %}
 {% if page > 0 or has_more %}
 <div class="pager">
@@ -260,6 +261,47 @@ SEARCH = """
 {% endif %}
 {% endif %}
 """
+
+
+# ----------------------------------------------------------- spellcheck ---
+# pg_trgm distance == 1 - similarity().  KNN via gist_trgm_ops avoids the
+# %-operator trigram-size gymnastics and works for words down to 3 chars.
+MAX_DIST = 0.6
+TOKEN_RE = re.compile(r"(\W+)")
+
+_WORD_STATS = text("""
+SELECT to_tsvector('english', :w) = ''::tsvector AS is_stop,
+       EXISTS (SELECT 1 FROM tweets
+               WHERE content_tsv @@ plainto_tsquery('english', :w)) AS known""")
+
+_NEAREST_WORD = text("""
+SELECT word, word <-> :w AS dist
+FROM word_lexicon
+ORDER BY word <-> :w
+LIMIT 1""")
+
+
+def _fix_token(tok):
+    w = tok.lower()
+    if len(w) < 3:
+        return None
+    is_stop, known = db.session.execute(_WORD_STATS, {"w": w}).one()
+    if is_stop or known:            # stopword, or already matches the corpus
+        return None
+    row = db.session.execute(_NEAREST_WORD, {"w": w}).first()
+    if row is None or row.dist > MAX_DIST or row.word == w:
+        return None
+    return row.word
+
+
+def spell_suggest(q):
+    parts, changed = TOKEN_RE.split(q), False
+    for i, p in enumerate(parts):
+        if p and p[0].isalnum():
+            repl = _fix_token(p)
+            if repl:
+                parts[i], changed = repl, True
+    return "".join(parts) if changed else None
 
 
 # ------------------------------------------------------------------ routes ---
@@ -373,5 +415,8 @@ def search():
                 .replace(HL_OPEN, "<mark>").replace(HL_CLOSE, "</mark>")
             ),
         } for r in rows[:PAGE_SIZE]]
-    return render("Search", SEARCH, q=q, results=results, page=page, has_more=has_more)
+    # Only pay for suggestions on a zero-result first page.
+    suggestion = spell_suggest(q) if (q and page == 0 and not results) else None
+    return render("Search", SEARCH, q=q, results=results, page=page,
+                  has_more=has_more, suggestion=suggestion)
 

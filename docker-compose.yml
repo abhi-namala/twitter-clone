@@ -17,8 +17,6 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data/
       - ./services/postgres/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
-      - ./services/postgres/users.csv:/docker-entrypoint-initdb.d/users.csv
-      - ./services/postgres/tweets.csv:/docker-entrypoint-initdb.d/tweets.csv
     environment:
       - POSTGRES_USER=hello_flask
       - POSTGRES_PASSWORD=hello_flask

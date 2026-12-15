@@ -1,4 +1,5 @@
 CREATE EXTENSION rum;
+CREATE EXTENSION pg_trgm;
 
 CREATE TABLE users (
     id_users BIGINT PRIMARY KEY,
@@ -18,6 +19,9 @@ CREATE TABLE credentials (
     password TEXT NOT NULL
 );
 
+CREATE TABLE word_lexicon (word TEXT PRIMARY KEY);
+
+CREATE INDEX idx_word_lexicon_trgm ON word_lexicon USING gist (word gist_trgm_ops);
 CREATE INDEX idx_username on users(username);
 CREATE INDEX idx_created on tweets(created_at DESC);
 CREATE INDEX idx_user on tweets(id_users);
